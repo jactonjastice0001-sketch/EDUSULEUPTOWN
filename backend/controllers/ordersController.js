@@ -14,6 +14,10 @@ function ticketNumber() {
 async function createOrder(req, res, next) {
   try {
     const { items, paymentMethod, deliverTo, location, notes } = req.body;
+        const mpesaEnabled = Boolean(process.env.DARAJA_CONSUMER_KEY && process.env.DARAJA_CONSUMER_SECRET);
+    if (paymentMethod === 'mpesa' && !mpesaEnabled) {
+      return res.status(400).json({ error: 'M-Pesa is not available yet — please choose cash on delivery.' });
+    }
     const menu = readTable('menu');
 
     // Price from server-side menu data — never trust client-submitted prices.

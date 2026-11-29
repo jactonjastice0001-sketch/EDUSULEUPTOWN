@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -11,7 +11,14 @@ export default function CheckoutPage() {
 
   const [deliverTo, setDeliverTo] = useState(user?.hostelName ? `${user.hostelName}, ${user.address || ''}`.trim() : '');
   const [notes, setNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('mpesa');
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [mpesaEnabled, setMpesaEnabled] = useState(false);
+
+  useEffect(() => {
+    api.getConfig()
+      .then((cfg) => setMpesaEnabled(Boolean(cfg?.mpesaEnabled)))
+      .catch(() => setMpesaEnabled(false));
+  }, []);
   const [location, setLocation] = useState(null);
   const [locStatus, setLocStatus] = useState('idle'); // idle | locating | done | error
   const [submitting, setSubmitting] = useState(false);
@@ -178,13 +185,15 @@ export default function CheckoutPage() {
           <div className="field">
             <label>Payment method</label>
             <div className="payment-toggle">
-              <button
-                type="button"
-                className={`payment-option ${paymentMethod === 'mpesa' ? 'payment-option--active' : ''}`}
-                onClick={() => setPaymentMethod('mpesa')}
-              >
-                M-Pesa (STK push)
-              </button>
+              {mpesaEnabled && (
+                <button
+                  type="button"
+                  className={`payment-option ${paymentMethod === 'mpesa' ? 'payment-option--active' : ''}`}
+                  onClick={() => setPaymentMethod('mpesa')}
+                >
+                  M-Pesa (STK push)
+                </button>
+              )}
               <button
                 type="button"
                 className={`payment-option ${paymentMethod === 'cash' ? 'payment-option--active' : ''}`}

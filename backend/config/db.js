@@ -8,7 +8,14 @@ const TABLES = {
   menu: 'menu.json',
   orders: 'orders.json',
   premiumPayments: 'premiumPayments.json',
+  refundRequests: 'refundRequests.json',
 };
+
+// With DATABASE_URL set, data is kept in PostgreSQL. Without it, in local files.
+let pool = null;
+const cache = {};
+let queue = Promise.resolve();
+const copy = (rows) => JSON.parse(JSON.stringify(rows));
 
 function filePathFor(table) {
   const filename = TABLES[table];
@@ -16,31 +23,49 @@ function filePathFor(table) {
   return path.join(DATA_DIR, filename);
 }
 
-// Creates the data directory and any missing table files (as empty arrays)
-// on first boot. Safe to call every startup — never overwrites existing data.
-function ensureStore() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  for (const filename of Object.values(TABLES)) {
-    const filePath = path.join(DATA_DIR, filename);
-    if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, '[]', 'utf8');
-    }
-  }
-}
-
-function readTable(table) {
+function readFile(table) {
   const filePath = filePathFor(table);
   if (!fs.existsSync(filePath)) return [];
   const raw = fs.readFileSync(filePath, 'utf8').trim();
-  if (!raw) return [];
-  return JSON.parse(raw);
+  return raw ? JSON.parse(raw) : [];
+}
+
+async function ensureStore() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  for (const table of Object.keys(TABLES)) {
+    const filePath = filePathFor(table);
+    if (!fs.existsSync(filePath)) fs.writeFileSync(filePath, '[]', 'utf8');
+  }
+  if (!process.env.DATABASE_URL) return;
+
+  const { Pool } = require('pg');
+  pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  pool.on('error', (err) => console.error('Database error:', err.message));
+  await pool.query('CREATE TABLE IF NOT EXISTS app_data (name text PRIMARY KEY, rows jsonb NOT NULL)');
+  for (const table of Object.keys(TABLES)) {
+    await pool.query(
+      'INSERT INTO app_data (name, rows) VALUES ($1, $2::jsonb) ON CONFLICT (name) DO NOTHING',
+      [table, JSON.stringify(readFile(table))]
+    );
+    const result = await pool.query('SELECT rows FROM app_data WHERE name = $1', [table]);
+    cache[table] = result.rows[0].rows;
+  }
+  console.log('Connected to PostgreSQL');
+}
+
+function readTable(table) {
+  filePathFor(table);
+  return pool ? copy(cache[table]) : readFile(table);
 }
 
 function writeTable(table, rows) {
   const filePath = filePathFor(table);
-  fs.writeFileSync(filePath, JSON.stringify(rows, null, 2), 'utf8');
+  if (!pool) return fs.writeFileSync(filePath, JSON.stringify(rows, null, 2), 'utf8');
+  cache[table] = copy(rows);
+  const json = JSON.stringify(rows);
+  queue = queue
+    .then(() => pool.query('UPDATE app_data SET rows = $2::jsonb WHERE name = $1', [table, json]))
+    .catch((err) => console.error(`Failed to save ${table}:`, err.message));
 }
 
 module.exports = { ensureStore, readTable, writeTable };

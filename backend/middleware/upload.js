@@ -12,7 +12,8 @@ ensureUploadDir();
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
-const storage = multer.diskStorage({
+// With a database, photos are kept there so they survive restarts.
+const diskStorage = multer.diskStorage({
   destination: (req, file, cb) => {
     ensureUploadDir();
     cb(null, UPLOAD_DIR);
@@ -23,6 +24,8 @@ const storage = multer.diskStorage({
     cb(null, `${req.params.id}-${Date.now()}${safeExt}`);
   },
 });
+
+const storage = process.env.DATABASE_URL ? multer.memoryStorage() : diskStorage;
 
 const upload = multer({
   storage,

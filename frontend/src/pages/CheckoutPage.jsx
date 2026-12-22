@@ -25,6 +25,21 @@ export default function CheckoutPage() {
   const [error, setError] = useState('');
   const [result, setResult] = useState(null); // { order, whatsappLink, mpesa }
 
+  const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState('');
+
+  useEffect(() => {
+    if (lines.length === 0) return undefined;
+    let current = true;
+    setQuote(null);
+    setQuoteError('');
+    api
+      .quoteOrder({ items: lines.map((l) => ({ id: l.id, quantity: l.quantity })), location: location || undefined })
+      .then((q) => current && setQuote(q))
+      .catch((err) => current && setQuoteError(err.message));
+    return () => { current = false; };
+  }, [lines, location]);
+
   if (lines.length === 0 && !result) {
     return (
       <div className="container checkout-empty">
@@ -105,6 +120,12 @@ export default function CheckoutPage() {
             </div>
           ))}
 
+          <div className="ticket__line">
+            <span>Delivery</span>
+            <span className="ticket__line-qty" />
+            <span className="ticket__line-price">KSh {order.deliveryFee}</span>
+          </div>
+
           <hr className="ticket__tear" />
 
           <div className="ticket__total-row">
@@ -157,7 +178,7 @@ export default function CheckoutPage() {
           </div>
 
           <div className="field">
-            <label>Pin your location (optional but recommended)</label>
+            <label>Pin your location (used for the delivery charge)</label>
             <button type="button" className="btn btn--outline btn--sm" onClick={captureLocation}>
               {locStatus === 'locating' ? 'Locating…' : locStatus === 'done' ? 'Location captured ✓' : 'Share my location'}
             </button>
@@ -204,8 +225,10 @@ export default function CheckoutPage() {
             </div>
           </div>
 
-          <button className="btn btn--primary btn--full" type="submit" disabled={submitting}>
-            {submitting ? 'Placing your chit…' : `Place order — KSh ${total}`}
+          {quoteError && <div className="alert alert--error">{quoteError}</div>}
+
+          <button className="btn btn--primary btn--full" type="submit" disabled={submitting || !quote}>
+            {submitting ? 'Placing your chit…' : quote ? `Place order — KSh ${quote.total}` : 'Place order'}
           </button>
         </form>
 
@@ -219,9 +242,16 @@ export default function CheckoutPage() {
               </li>
             ))}
           </ul>
+          <ul className="checkout-summary__list mono">
+            <li><span>Subtotal</span><span>KSh {total}</span></li>
+            <li>
+              <span>Delivery{quote?.distanceKm != null ? ` (${quote.distanceKm} km)` : ''}</span>
+              <span>{quote ? `KSh ${quote.deliveryFee}` : '—'}</span>
+            </li>
+          </ul>
           <div className="checkout-summary__total">
             <span>Total</span>
-            <span>KSh {total}</span>
+            <span>{quote ? `KSh ${quote.total}` : '—'}</span>
           </div>
         </aside>
       </div>

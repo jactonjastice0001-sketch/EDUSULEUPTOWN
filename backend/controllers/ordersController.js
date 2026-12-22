@@ -1,5 +1,6 @@
 const { v4: uuid } = require('uuid');
 const { readTable, writeTable } = require('../config/db');
+const { quoteDelivery } = require('../services/deliveryService');
 const { initiateStkPush } = require('../services/darajaService');
 const { buildOrderWhatsAppLink } = require('../services/whatsappService');
 
@@ -35,13 +36,18 @@ async function createOrder(req, res, next) {
       });
     }
 
-    const total = lineItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const subtotal = lineItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    const { deliveryFee, distanceKm } = quoteDelivery(subtotal, location);
+    const total = subtotal + deliveryFee;
 
     const order = {
       id: uuid(),
       ticketNumber: ticketNumber(),
       userId: req.user.id,
       items: lineItems,
+      subtotal,
+      deliveryFee,
+      distanceKm,
       total,
       paymentMethod,
       paymentStatus: paymentMethod === 'cash' ? 'pending_on_delivery' : 'pending',
@@ -74,6 +80,26 @@ async function createOrder(req, res, next) {
     }
 
     res.status(201).json({ order, whatsappLink, mpesa });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Price check before ordering, using the same rules as createOrder.
+function quoteOrder(req, res, next) {
+  try {
+    const menu = readTable('menu');
+    let subtotal = 0;
+    for (const line of Array.isArray(req.body.items) ? req.body.items : []) {
+      const item = menu.find((m) => m.id === line.id && m.available);
+      const quantity = Number(line.quantity);
+      if (!item || !Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+        return res.status(400).json({ error: 'An item in your order is not available.' });
+      }
+      subtotal += item.price * quantity;
+    }
+    const quote = quoteDelivery(subtotal, req.body.location);
+    res.json({ subtotal, ...quote, total: subtotal + quote.deliveryFee });
   } catch (err) {
     next(err);
   }
@@ -146,7 +172,7 @@ async function listAllOrders(req, res, next) {
   }
 }
 
-const VALID_STATUSES = ['placed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+const VALID_STATUSES = ['placed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled', 'refunded'];
 
 // Admin-only: move an order through the kitchen workflow.
 async function updateOrderStatus(req, res, next) {
@@ -160,7 +186,20 @@ async function updateOrderStatus(req, res, next) {
     const idx = orders.findIndex((o) => o.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Order not found.' });
 
-    orders[idx].status = status;
+    const order = orders[idx];
+    if (order.status === 'refunded') {
+      return res.status(400).json({ error: 'This order has already been refunded.' });
+    }
+    if (status === 'refunded') {
+      if (order.status !== 'delivered' && order.paymentStatus !== 'paid') {
+        return res.status(400).json({ error: 'Only delivered or paid orders can be refunded.' });
+      }
+      order.paymentStatus = 'refunded';
+      order.refundedAt = new Date().toISOString();
+    }
+    if (status === 'delivered') order.deliveredAt = new Date().toISOString();
+
+    order.status = status;
     writeTable('orders', orders);
     res.json({ order: orders[idx] });
   } catch (err) {
@@ -170,6 +209,7 @@ async function updateOrderStatus(req, res, next) {
 
 module.exports = {
   createOrder,
+  quoteOrder,
   mpesaCallback,
   listMyOrders,
   getOrder,

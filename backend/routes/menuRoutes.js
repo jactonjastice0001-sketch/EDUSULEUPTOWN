@@ -2,11 +2,24 @@ const express = require('express');
 const { v4: uuid } = require('uuid');
 const { body, validationResult } = require('express-validator');
 
-const { readTable, writeTable } = require('../config/db');
+const { readTable, writeTable, getPool } = require('../config/db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { upload } = require('../middleware/upload');
 
 const router = express.Router();
+
+// Public: photos stored in the database
+router.get('/images/:imageId', async (req, res, next) => {
+  try {
+    const pool = getPool();
+    const result = pool && (await pool.query('SELECT mime, data FROM menu_images WHERE id = $1', [req.params.imageId]));
+    if (!result?.rows.length) return res.status(404).json({ error: 'Image not found.' });
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.type(result.rows[0].mime).send(result.rows[0].data);
+  } catch (err) {
+    next(err);
+  }
+});
 
 // Public: browse the menu (only items currently available)
 router.get('/', (req, res, next) => {
@@ -84,17 +97,34 @@ router.patch('/:id', requireAuth, requireAdmin, (req, res, next) => {
 });
 
 // Admin: upload/replace a menu item's photo
-router.post('/:id/image', requireAuth, requireAdmin, upload.single('image'), (req, res, next) => {
+router.post('/:id/image', requireAuth, requireAdmin, upload.single('image'), async (req, res, next) => {
   try {
     const menu = readTable('menu');
     const idx = menu.findIndex((m) => m.id === req.params.id);
     if (idx === -1) return res.status(404).json({ error: 'Menu item not found.' });
     if (!req.file) return res.status(400).json({ error: 'No image uploaded.' });
 
-    menu[idx].image = `/uploads/menu/${req.file.filename}`;
-    writeTable('menu', menu);
+    const pool = getPool();
+    let image = `/uploads/menu/${req.file.filename}`;
+    const previous = menu[idx].image;
+    if (pool) {
+      const imageId = uuid();
+      await pool.query('INSERT INTO menu_images (id, mime, data) VALUES ($1, $2, $3)', [
+        imageId, req.file.mimetype, req.file.buffer,
+      ]);
+      image = `/api/menu/images/${imageId}`;
+      if (previous?.startsWith('/api/menu/images/')) {
+        await pool.query('DELETE FROM menu_images WHERE id = $1', [previous.split('/').pop()]);
+      }
+    }
 
-    res.json({ item: menu[idx] });
+    // Read again: the menu may have changed while the photo was saving.
+    const latest = readTable('menu');
+    const item = latest.find((m) => m.id === req.params.id);
+    item.image = image;
+    writeTable('menu', latest);
+
+    res.json({ item });
   } catch (err) {
     next(err);
   }

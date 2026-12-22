@@ -6,6 +6,7 @@ const STATUS_LABEL = {
   pending: 'Awaiting payment',
   pending_on_delivery: 'Pay on delivery',
   failed: 'Payment failed',
+  refunded: 'Refunded',
 };
 
 export default function OrderHistoryPage() {

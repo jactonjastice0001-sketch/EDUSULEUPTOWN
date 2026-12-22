@@ -9,6 +9,7 @@ function buildOrderWhatsAppLink({ order, user }) {
     '',
     ...order.items.map((i) => `${i.quantity}x ${i.name} — KSh ${i.price * i.quantity}`),
     '',
+    `Delivery: KSh ${order.deliveryFee}${order.distanceKm != null ? ` (${order.distanceKm} km)` : ''}`,
     `Total: KSh ${order.total}`,
     `Payment: ${order.paymentMethod === 'mpesa' ? 'M-Pesa' : 'Cash on delivery'}`,
     `Deliver to: ${order.deliverTo}`,

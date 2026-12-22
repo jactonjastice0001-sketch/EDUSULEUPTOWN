@@ -34,10 +34,29 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
   return data;
 }
 
+// Shrink phone photos before upload.
+async function shrinkImage(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    return blob ? new File([blob], 'photo.jpg', { type: 'image/jpeg' }) : file;
+  } catch {
+    return file;
+  }
+}
+
 async function uploadFile(path, file) {
   const token = getToken();
   const formData = new FormData();
-  formData.append('image', file);
+  formData.append('image', await shrinkImage(file));
 
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
@@ -66,6 +85,7 @@ export const api = {
   getMenu: () => request('/menu', { auth: false }),
 
   createOrder: (payload) => request('/orders', { method: 'POST', body: payload }),
+  quoteOrder: (payload) => request('/orders/quote', { method: 'POST', body: payload }),
   listOrders: () => request('/orders'),
   getOrder: (id) => request(`/orders/${id}`),
   getConfig: () => request('/config', { auth: false }),
@@ -76,6 +96,7 @@ export const api = {
   premiumPaymentStatus: (paymentId) => request(`/premium/payment-status/${paymentId}`),
 
   // Admin
+  dataSummary: () => request('/config/admin/summary'),
   listMenuAdmin: () => request('/menu/admin/all'),
   updateMenuItem: (id, payload) => request(`/menu/${id}`, { method: 'PATCH', body: payload }),
   listAllOrders: () => request('/orders/admin/all'),

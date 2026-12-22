@@ -42,6 +42,7 @@ async function ensureStore() {
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
   pool.on('error', (err) => console.error('Database error:', err.message));
   await pool.query('CREATE TABLE IF NOT EXISTS app_data (name text PRIMARY KEY, rows jsonb NOT NULL)');
+  await pool.query('CREATE TABLE IF NOT EXISTS menu_images (id text PRIMARY KEY, mime text NOT NULL, data bytea NOT NULL)');
   for (const table of Object.keys(TABLES)) {
     await pool.query(
       'INSERT INTO app_data (name, rows) VALUES ($1, $2::jsonb) ON CONFLICT (name) DO NOTHING',
@@ -68,4 +69,6 @@ function writeTable(table, rows) {
     .catch((err) => console.error(`Failed to save ${table}:`, err.message));
 }
 
-module.exports = { ensureStore, readTable, writeTable };
+const getPool = () => pool;
+
+module.exports = { getPool, ensureStore, readTable, writeTable };

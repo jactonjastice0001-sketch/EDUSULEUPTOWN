@@ -82,6 +82,25 @@ function AdminRow({ item, onChange }) {
     }
   }
 
+  const [draft, setDraft] = useState(null);
+  const [editError, setEditError] = useState('');
+
+  async function saveDetails(e) {
+    e.preventDefault();
+    setEditError('');
+    if (!draft.name.trim() || !draft.category.trim()) {
+      setEditError('Name and category are required.');
+      return;
+    }
+    try {
+      const { item: updated } = await api.updateMenuItem(item.id, draft);
+      onChange(updated);
+      setDraft(null);
+    } catch (err) {
+      setEditError(err.message);
+    }
+  }
+
   async function toggleAvailable() {
     const { item: updated } = await api.updateMenuItem(item.id, { available: !item.available });
     onChange(updated);
@@ -96,7 +115,34 @@ function AdminRow({ item, onChange }) {
           <strong>{item.name}</strong>
           <span className="tag">{item.category}</span>
         </div>
-        <p className="admin-row__desc">{item.description}</p>
+        {draft ? (
+          <form onSubmit={saveDetails}>
+            {['name', 'category', 'description'].map((key) => (
+              <div className="field" key={key}>
+                <label htmlFor={`${key}-${item.id}`}>{key[0].toUpperCase() + key.slice(1)}</label>
+                <input
+                  id={`${key}-${item.id}`}
+                  value={draft[key]}
+                  onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                />
+              </div>
+            ))}
+            {editError && <div className="alert alert--error">{editError}</div>}
+            <button className="btn btn--green btn--sm" type="submit">Save</button>{' '}
+            <button className="btn btn--outline btn--sm" type="button" onClick={() => setDraft(null)}>Cancel</button>
+          </form>
+        ) : (
+          <>
+            <p className="admin-row__desc">{item.description}</p>
+            <button
+              className="btn btn--outline btn--sm"
+              type="button"
+              onClick={() => setDraft({ name: item.name, category: item.category, description: item.description || '' })}
+            >
+              Edit details
+            </button>
+          </>
+        )}
       </div>
 
       <div className="admin-row__price">
@@ -184,6 +230,14 @@ const STATUS_FLOW = {
   out_for_delivery: { label: 'Out for delivery', next: 'delivered', nextLabel: 'Mark delivered' },
   delivered: { label: 'Delivered', next: null, nextLabel: null },
   cancelled: { label: 'Cancelled', next: null, nextLabel: null },
+  refunded: { label: 'Refunded', next: null, nextLabel: null },
+};
+
+const ORDER_VIEWS = {
+  Pending: ['placed', 'preparing', 'out_for_delivery'],
+  Delivered: ['delivered'],
+  Refunded: ['refunded'],
+  Cancelled: ['cancelled'],
 };
 
 const PAYMENT_LABEL = {
@@ -191,6 +245,7 @@ const PAYMENT_LABEL = {
   pending: 'Awaiting M-Pesa',
   pending_on_delivery: 'Pay on delivery',
   failed: 'Payment failed',
+  refunded: 'Refunded',
 };
 
 function OrderRow({ order, onChange }) {
@@ -198,6 +253,7 @@ function OrderRow({ order, onChange }) {
   const flow = STATUS_FLOW[order.status] || STATUS_FLOW.placed;
 
   async function setStatus(status) {
+    if (status === 'refunded' && !window.confirm('Mark as refunded? Send the money back to the customer yourself.')) return;
     setUpdating(true);
     try {
       const { order: updated } = await api.updateOrderStatus(order.id, status);
@@ -254,9 +310,15 @@ function OrderRow({ order, onChange }) {
 
       <div className="order-row__footer">
         <span className="tag">{PAYMENT_LABEL[order.paymentStatus] || order.paymentStatus}</span>
+        {order.deliveryFee != null && <span className="tag">Delivery KSh {order.deliveryFee}</span>}
         <span className="mono order-row__total">KSh {order.total}</span>
         <div className="order-row__actions">
-          {order.status !== 'delivered' && order.status !== 'cancelled' && (
+          {order.status !== 'refunded' && (order.status === 'delivered' || order.paymentStatus === 'paid') && (
+            <button className="btn btn--outline btn--sm" disabled={updating} onClick={() => setStatus('refunded')}>
+              Mark refunded
+            </button>
+          )}
+          {!['delivered', 'cancelled', 'refunded'].includes(order.status) && (
             <button className="btn btn--outline btn--sm" disabled={updating} onClick={() => setStatus('cancelled')}>
               Cancel
             </button>
@@ -276,6 +338,8 @@ function OrdersTab() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [view, setView] = useState('Pending');
+  const shown = orders.filter((o) => ORDER_VIEWS[view].includes(o.status));
 
   function load() {
     setLoading(true);
@@ -298,19 +362,27 @@ function OrdersTab() {
     <div>
       <div className="orders-tab__header">
         <p className="orders-tab__count">
-          {loading ? 'Loading…' : `${orders.length} order${orders.length === 1 ? '' : 's'}`}
+          {loading ? 'Loading…' : `${shown.length} order${shown.length === 1 ? '' : 's'}`}
         </p>
         <button className="btn btn--outline btn--sm" onClick={load} disabled={loading}>
           Refresh
         </button>
       </div>
 
+      <div className="admin-tabs">
+        {Object.keys(ORDER_VIEWS).map((name) => (
+          <button key={name} className={`admin-tab ${view === name ? 'admin-tab--active' : ''}`} onClick={() => setView(name)}>
+            {name}
+          </button>
+        ))}
+      </div>
+
       {error && <div className="alert alert--error">{error}</div>}
 
-      {!loading && orders.length === 0 && <p className="admin-loading">No orders yet.</p>}
+      {!loading && shown.length === 0 && <p className="admin-loading">No orders yet.</p>}
 
       <div className="orders-tab__list">
-        {orders.map((order) => (
+        {shown.map((order) => (
           <OrderRow key={order.id} order={order} onChange={handleChange} />
         ))}
       </div>
@@ -358,13 +430,63 @@ function MenuTab() {
   );
 }
 
+const DATA_LABELS = {
+  menu: 'Menu items',
+  orders: 'Orders',
+  users: 'Users',
+  premiumPayments: 'Premium payments',
+  refundRequests: 'Refund requests',
+};
+
+function DataTab() {
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState('');
+
+  function load() {
+    setError('');
+    setSummary(null);
+    api.dataSummary().then(setSummary).catch((err) => setError(err.message));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  if (error) return <div className="alert alert--error">{error}</div>;
+  if (!summary) return <p className="admin-loading">Loading…</p>;
+
+  return (
+    <div className="card">
+      <p className="admin-loading">
+        {summary.storage === 'database'
+          ? 'Saved in the database.'
+          : 'Saved in temporary files. This data is lost when the server restarts.'}
+      </p>
+      <table className="data-table mono">
+        <thead>
+          <tr><th>Name</th><th>Records</th></tr>
+        </thead>
+        <tbody>
+          {summary.tables.map((t) => (
+            <tr key={t.name}>
+              <td>{DATA_LABELS[t.name] || t.name}</td>
+              <td>{t.records}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button className="btn btn--outline btn--sm" onClick={load}>Refresh</button>
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const [tab, setTab] = useState('orders');
 
   return (
     <div className="container admin-page">
       <span className="tag">Kitchen dashboard</span>
-      <h1>{tab === 'orders' ? 'Incoming orders' : 'Manage the menu'}</h1>
+      <h1>{{ orders: 'Incoming orders', menu: 'Manage the menu', data: 'Saved data' }[tab]}</h1>
 
       <div className="admin-tabs">
         <button className={`admin-tab ${tab === 'orders' ? 'admin-tab--active' : ''}`} onClick={() => setTab('orders')}>
@@ -373,14 +495,21 @@ export default function AdminPage() {
         <button className={`admin-tab ${tab === 'menu' ? 'admin-tab--active' : ''}`} onClick={() => setTab('menu')}>
           Menu
         </button>
+        <button className={`admin-tab ${tab === 'data' ? 'admin-tab--active' : ''}`} onClick={() => setTab('data')}>
+          Data
+        </button>
       </div>
 
-      {tab === 'orders' ? <OrdersTab /> : <MenuTab />}
+      {tab === 'orders' && <OrdersTab />}
+      {tab === 'menu' && <MenuTab />}
+      {tab === 'data' && <DataTab />}
 
       <style>{`
         .admin-page { padding: var(--space-7) 0 var(--space-8); }
         .admin-page h1 { font-size: 1.8rem; margin: var(--space-2) 0 var(--space-5); }
         .admin-loading { color: var(--text-mid); }
+        .data-table { width: 100%; border-collapse: collapse; margin: var(--space-4) 0; }
+        .data-table th, .data-table td { text-align: left; padding: 8px 4px; border-bottom: 1px solid var(--ink-line); }
 
         .admin-tabs { display: flex; gap: var(--space-2); margin-bottom: var(--space-6); border-bottom: 1px solid var(--ink-line); }
         .admin-tab {
@@ -409,6 +538,7 @@ export default function AdminPage() {
         .order-row--preparing { border-left-color: var(--matatu-green); }
         .order-row--out_for_delivery { border-left-color: var(--matatu-green); }
         .order-row--delivered { opacity: 0.6; }
+        .order-row--refunded { opacity: 0.6; border-left-color: var(--chili); }
         .order-row--cancelled { opacity: 0.5; border-left-color: var(--chili); }
 
         .order-row__top { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-3); }

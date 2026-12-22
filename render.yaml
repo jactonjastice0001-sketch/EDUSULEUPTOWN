@@ -28,6 +28,12 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: KITCHEN_LAT
+        sync: false
+      - key: KITCHEN_LNG
+        sync: false
       - key: ADMIN_CALL_NUMBER
         sync: false
       - key: DARAJA_ENV

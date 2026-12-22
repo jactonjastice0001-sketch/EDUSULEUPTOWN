@@ -5,6 +5,15 @@ function setting(name, fallback) {
   return raw === undefined || raw === '' || !Number.isFinite(value) ? fallback : value;
 }
 
+// Night runs from NIGHT_START to NIGHT_END, on the Kenyan clock (UTC+3, no daylight saving).
+// The server itself runs on UTC, so its local hour can't be used.
+function isNight(now = new Date()) {
+  const hour = (now.getUTCHours() + 3) % 24;
+  const start = setting('DELIVERY_NIGHT_START', 19); // 7pm
+  const end = setting('DELIVERY_NIGHT_END', 6); // 6am
+  return hour >= start || hour < end;
+}
+
 function kmBetween(a, b) {
   const rad = (d) => (d * Math.PI) / 180;
   const h =
@@ -20,9 +29,9 @@ function deliveryError(message) {
 }
 
 function quoteDelivery(subtotal, location) {
-  const base = setting('DELIVERY_BASE_FEE', 200);
-  const includedKm = setting('DELIVERY_INCLUDED_KM', 3);
-  const perKm = setting('DELIVERY_PER_KM', 25);
+  const base = isNight() ? setting('DELIVERY_NIGHT_FEE', 100) : setting('DELIVERY_DAY_FEE', 50);
+  const includedKm = setting('DELIVERY_INCLUDED_KM', 2);
+  const perKm = setting('DELIVERY_PER_KM', 20);
   const freeOver = setting('DELIVERY_FREE_OVER', 3000); // 0 = never free
   const maxKm = setting('DELIVERY_MAX_KM', 15); // 0 = no limit
   const kitchen = { lat: setting('KITCHEN_LAT', null), lng: setting('KITCHEN_LNG', null) };
@@ -46,4 +55,4 @@ function quoteDelivery(subtotal, location) {
   return { deliveryFee: Math.ceil(base + extraKm * perKm), distanceKm };
 }
 
-module.exports = { quoteDelivery };
+module.exports = { quoteDelivery, isNight };

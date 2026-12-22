@@ -72,7 +72,7 @@ export default function Profile() {
             </div>
           ) : (
             <div className="field-hint">
-              Not Premium yet. <Link to="/premium">Upgrade for KES 500</Link>.
+              Not Premium yet. <Link to="/premium">Subscribe for about $3 a month</Link>.
             </div>
           )}
         </div>

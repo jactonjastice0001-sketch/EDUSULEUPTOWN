@@ -1,3 +1,4 @@
+const { isPremiumActive } = require('../utils/premium');
 const bcrypt = require('bcryptjs');
 const { v4: uuid } = require('uuid');
 const { readTable, writeTable } = require('../config/db');
@@ -14,8 +15,8 @@ function toPublicUser(user) {
     address: user.address,
     idNumberMasked: user.idNumberEncrypted ? maskId(decrypt(user.idNumberEncrypted)) : null,
     isAdmin: Boolean(user.isAdmin),
-    isPremium: Boolean(user.isPremium),
-    premiumCode: user.isPremium ? user.premiumCode : null,
+    isPremium: isPremiumActive(user),
+    premiumCode: isPremiumActive(user) ? user.premiumCode : null,
     premiumSince: user.premiumSince || null,
     createdAt: user.createdAt,
   };

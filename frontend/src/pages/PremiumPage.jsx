@@ -71,7 +71,9 @@ export default function PremiumPage() {
             <>
               <h3>You're Premium</h3>
               <div className="alert alert--success">
-                Active since {new Date(status.premiumSince).toLocaleDateString()}.
+                {status.premiumUntil
+                  ? `Active until ${new Date(status.premiumUntil).toLocaleDateString('en-KE')}.`
+                  : `Active since ${new Date(status.premiumSince).toLocaleDateString('en-KE')}.`}
               </div>
               <p style={{ color: 'var(--text-mid)', fontSize: '0.85rem', marginBottom: 8 }}>Your chit code:</p>
               <div className="premium-code mono">{status.premiumCode}</div>
@@ -81,9 +83,9 @@ export default function PremiumPage() {
             </>
           ) : (
             <>
-              <h3>Upgrade to Premium — KES {status.priceKes}</h3>
+              <h3>Subscribe to Premium — KES {status.priceKes} a month</h3>
               <p style={{ color: 'var(--text-mid)', fontSize: '0.85rem', marginBottom: 16 }}>
-                Pay once with M-Pesa to unlock Premium and receive your unique chit code.
+                About $3. Pay with M-Pesa for 30 days of Premium, in support of {status.orgName}. You are not charged automatically.
               </p>
               {error && <div className="alert alert--error">{error}</div>}
               {message && <div className="alert alert--success">{message}</div>}
@@ -106,7 +108,8 @@ export default function PremiumPage() {
           </div>
           <div className="ticket-row"><span>Unique chit code</span><span>Starts with P</span></div>
           <div className="ticket-row"><span>Priority orders</span><span>Faster prep</span></div>
-          <div className="ticket-row"><span>One-time fee</span><span>KES {status.priceKes}</span></div>
+          <div className="ticket-row"><span>Community</span><span>Supports {status.orgName}</span></div>
+          <div className="ticket-row"><span>Monthly fee</span><span>KES {status.priceKes} (about $3)</span></div>
         </div>
       </div>
 

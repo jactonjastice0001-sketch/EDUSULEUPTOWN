@@ -1,18 +1,22 @@
 const { v4: uuid } = require('uuid');
 const { readTable, writeTable } = require('../config/db');
 const { initiateStkPush } = require('../services/darajaService');
+const { isPremiumActive, nextPremiumUntil } = require('../utils/premium');
 const { generatePremiumCode } = require('../utils/premiumCode');
 
 function premiumPriceKes() {
-  return Number(process.env.PREMIUM_PRICE_KES || 500);
+  return Number(process.env.PREMIUM_PRICE_KES || 390);
 }
 
 async function getStatus(req, res) {
   const user = req.user;
+  const active = isPremiumActive(user);
   res.json({
-    isPremium: Boolean(user.isPremium),
-    premiumCode: user.isPremium ? user.premiumCode : null,
+    isPremium: active,
+    premiumCode: active ? user.premiumCode : null,
     premiumSince: user.premiumSince || null,
+    premiumUntil: user.premiumUntil || null,
+    orgName: process.env.PREMIUM_ORG_NAME || 'our community based organisation',
     priceKes: premiumPriceKes(),
   });
 }
@@ -20,7 +24,7 @@ async function getStatus(req, res) {
 // Customer taps "Upgrade to Premium" -> STK push for the fixed premium fee.
 async function stkPush(req, res, next) {
   try {
-    if (req.user.isPremium) {
+    if (isPremiumActive(req.user)) {
       return res.status(400).json({ error: "You're already Premium." });
     }
 
@@ -83,18 +87,19 @@ async function mpesaCallback(req, res) {
 
     if (idx !== -1 && payments[idx].status === 'pending') {
       if (body.ResultCode === 0) {
-        const code = generatePremiumCode();
+        const users = readTable('users');
+        const uIdx = users.findIndex((u) => u.id === payments[idx].userId);
+        const code = users[uIdx]?.premiumCode || generatePremiumCode();
         payments[idx].status = 'paid';
         payments[idx].premiumCode = code;
         payments[idx].mpesaResultDesc = body.ResultDesc;
         writeTable('premiumPayments', payments);
 
-        const users = readTable('users');
-        const uIdx = users.findIndex((u) => u.id === payments[idx].userId);
         if (uIdx !== -1) {
+          users[uIdx].premiumUntil = nextPremiumUntil(users[uIdx]);
           users[uIdx].isPremium = true;
           users[uIdx].premiumCode = code;
-          users[uIdx].premiumSince = new Date().toISOString();
+          users[uIdx].premiumSince = users[uIdx].premiumSince || new Date().toISOString();
           writeTable('users', users);
         }
       } else {
